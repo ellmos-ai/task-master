@@ -68,6 +68,11 @@ def _split_agy_model_effort(model: str, effort: str) -> tuple[str, str]:
     return clean_model, clean_effort
 
 
+def _agy_effort_embedded(provider: str, model: str) -> bool:
+    """True, wenn ein agy-Modell sein Reasoning im Namen traegt (z. B. ``-low``)."""
+    return provider == "agy" and _split_agy_model_effort(model, "x")[1] == ""
+
+
 def _strip_agy_suffix(model: str) -> str:
     clean = str(model or "").strip()
     lowered = clean.lower()
@@ -153,7 +158,7 @@ def _builtin_provider_commands(
             f"Kein Modell konfiguriert: "
             f"[providers.{provider}.models] {role} = \"...\""
         )
-    if provider != "codex" and not effort:
+    if provider != "codex" and not effort and not _agy_effort_embedded(provider, model):
         raise ValueError(
             f"Kein Reasoning/Thinking konfiguriert: "
             f"[providers.{provider}.reasoning_effort] {role} = \"...\""
@@ -374,7 +379,7 @@ def _provider_commands(
         raise ValueError(
             f"Kein Modell konfiguriert: [providers.{provider}.models] {role} = \"...\""
         )
-    if provider != "codex" and not effort:
+    if provider != "codex" and not effort and not _agy_effort_embedded(provider, model):
         raise ValueError(
             f"Kein Reasoning/Thinking konfiguriert: "
             f"[providers.{provider}.reasoning_effort] {role} = \"...\""
@@ -1084,13 +1089,14 @@ def launch(
                 normalized_provider = chain[0].provider
             if not normalized_provider:
                 raise ValueError("Anbietergebundener Fallback braucht eine Providerwahl.")
-            if not (clutch_on and not explicit_provider):
-                chain = [item for item in chain
-                         if item.provider == normalized_provider]
-                if fallback:
-                    print("[FALLBACK] Anbieterwechsel gesperrt; Modellalternativen beim "
-                          "gewählten Anbieter bleiben erlaubt. Ein Wechsel braucht "
-                          "--allow-provider-fallback.")
+            # Auch wenn clutch den Anbieter waehlt, bleibt der Scope "provider"
+            # bindend: die Kette wird auf den Anbieter von chain[0] begrenzt.
+            chain = [item for item in chain
+                     if item.provider == normalized_provider]
+            if fallback:
+                print("[FALLBACK] Anbieterwechsel gesperrt; Modellalternativen beim "
+                      "gewählten Anbieter bleiben erlaubt. Ein Wechsel braucht "
+                      "--allow-provider-fallback.")
     except ValueError as exc:
         print(f"[FEHLER] {exc}", file=sys.stderr)
         return 1

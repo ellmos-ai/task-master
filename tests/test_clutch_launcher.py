@@ -278,3 +278,75 @@ class TestClutchLauncher(unittest.TestCase):
         # Same-provider live fallback models follow before cross-provider fallbacks
         self.assertEqual(chain[1].provider, "agy")
         self.assertEqual(chain[1].model, "gemini-4-neon")
+
+    def test_clutch_chain_respects_provider_fallback_scope(self):
+        """Review #29 P1: clutch ohne --provider darf Scope 'provider' nicht aufheben."""
+        cfg = {"authority": "clutch", "fallback_providers": ["claude", "codex", "kimi"]}
+        mock_api = mock.Mock()
+        mock_api.resolve_clutch_candidates.return_value = (
+            (
+                Candidate(provider="agy", model="g", effort="high", source="clutch"),
+                Candidate(provider="codex", model="x", effort="high", source="clutch"),
+            ),
+            (),
+        )
+        mock_api.Candidate = Candidate
+        mock_api.ordered_candidates = lambda primary, provider_default=None, fallbacks=(): (primary,) + tuple(fallbacks)
+        mock_api.available_candidates = lambda candidates, which=None, allow_unverified=False: (candidates, ())
+        mock_api.build_session_plan.return_value = mock.Mock(
+            commands=(("agy", "--model", "g", "--effort", "high", "--prompt-interactive", "hi"),)
+        )
+        runner = mock.Mock(return_value=mock.Mock(returncode=0))
+        out = io.StringIO()
+        with mock.patch("taskplan.config.execution_config", return_value=cfg), \
+                mock.patch("taskplan.launcher.execution_config", return_value=cfg), \
+                mock.patch("taskplan.launcher._coma_api", return_value=mock_api), \
+                redirect_stdout(out), redirect_stderr(out):
+            code = launch(
+                "tasksolver", "",
+                env=dict(self.env, TASKPLAN_STARTER_DRY_RUN="1"),
+                clutch=True, fallback_scope="provider", run=runner,
+            )
+        text = out.getvalue()
+        self.assertEqual(code, 0, text)
+        kette = [line for line in text.splitlines() if line.startswith("[KETTE]")]
+        self.assertTrue(kette, text)
+        for line in kette:
+            self.assertRegex(line, r"^\[KETTE\] \d+\. agy ", text)
+        self.assertIn("Anbieterwechsel gesperrt", text)
+
+
+class TestAgyEmbeddedEffort(unittest.TestCase):
+    """Review #29 P1: agy-Modelle mit Effort-Suffix brauchen kein separates Effort."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prompt = Path(self.tmp.name) / "TASKSOLVER.txt"
+        self.prompt.write_text("Rollenprompt", encoding="utf-8")
+        self.stack = [
+            mock.patch("taskplan.launcher.runtime_profile",
+                       return_value={"model": "", "reasoning_effort": ""}),
+            mock.patch("taskplan.launcher.startup_prompt", return_value="startup"),
+            mock.patch("taskplan.launcher.get_workflow_prompt_path", return_value=self.prompt),
+            mock.patch("taskplan.launcher.shutil.which", side_effect=lambda n: f"/bin/{n}"),
+        ]
+        for patcher in self.stack:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_builtin_commands_accept_suffixed_agy_model_without_effort(self):
+        from taskplan.launcher import _builtin_provider_commands
+        commands, _ = _builtin_provider_commands(
+            "tasksolver", "agy", env={}, model="gemini-4-hydrogen-low", effort="",
+        )
+        flat = [arg for command in commands for arg in command]
+        self.assertIn("gemini-4-hydrogen-low", flat)
+        self.assertNotIn("--effort", flat)
+
+    def test_unsuffixed_agy_model_still_requires_effort(self):
+        from taskplan.launcher import _builtin_provider_commands
+        with self.assertRaises(ValueError):
+            _builtin_provider_commands(
+                "tasksolver", "agy", env={}, model="gemini-4-hydrogen", effort="",
+            )
