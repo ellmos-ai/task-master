@@ -2,6 +2,8 @@
   "schema": "ellmos.module.v2",
   "id": "task-master",
   "display_name": "task-master",
+  "description": "Deterministic task selection for LLM agents: fixed guards instead of the model deciding, so agents do not only pick what is most visible or report \"done\" too early. Zero dependencies.",
+  "description_i18n": {"de": "Deterministische Aufgabenauswahl für KI-Agenten: feste Regeln statt Modellentscheidung, damit Agenten nicht nur das Naheliegende bearbeiten oder zu früh \"fertig\" melden. Ohne Abhängigkeiten.", "en": "Deterministic task selection for LLM agents: fixed guards instead of the model deciding, so agents do not only pick what is most visible or report \"done\" too early. Zero dependencies."},
   "category": "control",
   "kind": "library",
   "status": "active",
